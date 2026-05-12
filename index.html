@@ -20,12 +20,12 @@
         .cell.goal { background: #fffaf0; border-color: #ed8936; }
         .cell-num { position: absolute; top: 2px; left: 5px; font-size: 11px; color: #a0aec0; font-weight: bold; }
         .cell-label { position: absolute; bottom: 2px; right: 5px; font-size: 10px; font-weight: bold; }
-        .dango.千咲 { background-color: #ed64a6; }
-        .dango.莫宁 { background-color: #667eea; }
-        .dango.琳奈 { background-color: #48bb78; }
-        .dango.爱弥斯 { background-color: #9f7aea; }
-        .dango.守岸人 { background-color: #4299e1; }
-        .dango.珂莱塔 { background-color: #f6ad55; }
+        .dango.奥古斯塔 { background-color: #ed64a6; }
+        .dango.尤诺 { background-color: #667eea; }
+        .dango.弗洛洛 { background-color: #48bb78; }
+        .dango.长离 { background-color: #9f7aea; }
+        .dango.今汐 { background-color: #4299e1; }
+        .dango.卡卡罗 { background-color: #f6ad55; }
         .dango.布大王 { background-color: #2d3748; width: 85px; height: 28px; z-index: 10; }
         #side-panels { flex: 1; display: flex; flex-direction: column; gap: 15px; }
         .panel { background: white; border-radius: 12px; padding: 12px; border: 1px solid var(--border-color); flex: 1; display: flex; flex-direction: column; overflow: hidden; }
@@ -100,7 +100,7 @@
         class GameEngine {
             constructor() {
                 this.boardSize = 32;
-                this.players = ["千咲团子", "莫宁团子", "琳奈团子", "爱弥斯团子", "守岸人团子", "珂莱塔团子"];
+                this.players = ["奥古斯塔团子", "尤诺团子", "弗洛洛团子", "长离团子", "今汐团子", "卡卡罗团子"];
                 this.boosters = [3, 11, 16, 23];
                 this.inhibitors = [10, 28];
                 this.blackHoles = [6, 20];
@@ -115,9 +115,11 @@
                 this.kingPos = null;
                 this.roundIdx = 1;
                 this.winner = null;
-                this.aimisUsed = false;
-                this.moningIdx = 0;
+                this.yunoUsed = false;
+                this.augustaLastNextRound = false;
+                this.changliLastNextRound = false;
                 this.currentRoundQueue = [];
+                this.roundStartLogs = [];
                 this.stepIdx = -1;
             }
 
@@ -127,29 +129,62 @@
             }
 
             getRoll(name) {
-                if (name === "莫宁团子") {
-                    const val = [3, 2, 1][this.moningIdx];
-                    this.moningIdx = (this.moningIdx + 1) % 3;
-                    return val;
-                }
-                if (name === "守岸人团子") return this.random() < 0.5 ? 2 : 3;
                 if (name === "布大王团子") return Math.floor(this.random() * 6) + 1;
                 return Math.floor(this.random() * 3) + 1;
             }
 
-            calculateFinalSteps(name, baseDice, isMinRoll, logs) {
-                let steps = baseDice;
-                if (name === "千咲团子" && isMinRoll) {
-                    steps += 2;
-                    if (logs) logs.push(`✨【千咲】保底+2`);
+            getStack(name) {
+                return this.grid[this.positions[name]] || [];
+            }
+
+            getStackIndex(name) {
+                return this.getStack(name).indexOf(name);
+            }
+
+            isStackTop(name) {
+                const stack = this.getStack(name);
+                return this.positions[name] !== 1 && stack.length > 1 && stack[stack.length - 1] === name;
+            }
+
+            isStackBottom(name) {
+                const stack = this.getStack(name);
+                return this.positions[name] !== 1 && stack.length > 1 && stack[0] === name;
+            }
+
+            hasAbove(name) {
+                const stack = this.getStack(name);
+                const idx = stack.indexOf(name);
+                return this.positions[name] !== 1 && idx >= 0 && idx < stack.length - 1;
+            }
+
+            hasBelow(name) {
+                return this.positions[name] !== 1 && this.getStackIndex(name) > 0;
+            }
+
+            isLastRank(name) {
+                const rank = this.getRanking();
+                return rank[rank.length - 1] === name;
+            }
+
+            moveToStackTop(name) {
+                const pos = this.positions[name];
+                const stack = this.grid[pos];
+                const idx = stack.indexOf(name);
+                if (idx < 0 || idx === stack.length - 1) return false;
+                stack.splice(idx, 1);
+                stack.push(name);
+                return true;
+            }
+
+            calculateFinalSteps(actor, logs) {
+                let steps = actor.dice;
+                if (actor.fuluoluoBonus) {
+                    steps += 3;
+                    if (logs) logs.push(`✨【弗洛洛】底层+3`);
                 }
-                else if (name === "琳奈团子") {
-                    const r = this.random();
-                    if (r < 0.6) { steps *= 2; if (logs) logs.push(`✨【琳奈】双倍！`); }
-                    else if (r < 0.8) { steps = 0; if (logs) logs.push(`💥【琳奈】发呆`); }
-                }
-                else if (name === "珂莱塔团子") {
-                    if (this.random() < 0.28) { steps *= 2; if (logs) logs.push(`✨【珂莱塔】双倍！`); }
+                if (actor.name === "卡卡罗团子" && this.positions[actor.name] !== 1 && this.isLastRank(actor.name)) {
+                    steps += 3;
+                    if (logs) logs.push(`✨【卡卡罗】最后一名+3`);
                 }
                 return steps;
             }
@@ -160,21 +195,59 @@
                     this.grid[this.boardSize].unshift("布大王团子");
                     this.positions["布大王团子"] = this.boardSize;
                 }
-                let actors = [...this.players];
+
+                let logs = [];
+                let skipActors = new Set();
+                let forceLastActors = new Set();
+                let roundFlags = {};
+
+                const augustaShouldActLast = this.augustaLastNextRound;
+                this.augustaLastNextRound = false;
+                const augustaSkipsThisRound = this.isStackTop("奥古斯塔团子");
+                if (augustaSkipsThisRound) {
+                    skipActors.add("奥古斯塔团子");
+                    this.augustaLastNextRound = true;
+                    logs.push(`💤【奥古斯塔】位于顶端，本回合不行动，下回合最后行动`);
+                } else if (augustaShouldActLast) {
+                    forceLastActors.add("奥古斯塔团子");
+                    logs.push(`⏱️【奥古斯塔】本回合最后行动`);
+                }
+                if (this.changliLastNextRound) {
+                    forceLastActors.add("长离团子");
+                    this.changliLastNextRound = false;
+                    logs.push(`⏱️【长离】本回合最后行动`);
+                }
+                if (this.isStackBottom("弗洛洛团子")) {
+                    roundFlags["弗洛洛团子"] = { fuluoluoBonus: true };
+                    logs.push(`✨【弗洛洛】位于底层，移动时+3`);
+                }
+                if (this.hasBelow("长离团子")) {
+                    if (this.random() < 0.65) {
+                        this.changliLastNextRound = true;
+                        logs.push(`⏳【长离】下方有团子，下回合将最后行动`);
+                    } else {
+                        logs.push(`⏳【长离】下回合最后行动未触发`);
+                    }
+                }
+
+                let actors = [...this.players].filter(a => !skipActors.has(a));
                 if (this.kingPos) actors.push("布大王团子");
                 let rolls = {};
                 actors.forEach(a => rolls[a] = this.getRoll(a));
-                let minRoll = Math.min(...this.players.map(p => rolls[p]));
                 
                 for (let i = actors.length - 1; i > 0; i--) {
                     const j = Math.floor(this.random() * (i + 1));
                     [actors[i], actors[j]] = [actors[j], actors[i]];
                 }
+
+                actors = actors.filter(a => !forceLastActors.has(a))
+                    .concat(actors.filter(a => forceLastActors.has(a)));
                 
                 this.currentRoundQueue = actors.map(name => ({
                     name, dice: rolls[name],
-                    isMin: name === "千咲团子" && rolls[name] === minRoll
+                    ...roundFlags[name]
                 }));
+                this.roundStartLogs = logs;
                 this.stepIdx = 0;
             }
 
@@ -185,18 +258,16 @@
                 if (actor.name === "布大王团子") {
                     this.moveKing(actor.dice, logs);
                 } else {
-                    let steps = this.calculateFinalSteps(actor.name, actor.dice, actor.isMin, logs);
-                    this.movePlayer(actor.name, steps, logs);
-
-                    if (actor.name === "爱弥斯团子" && !this.aimisUsed && this.positions[actor.name] > 17) {
-                        const myPos = this.positions[actor.name];
-                        const ahead = this.players.filter(p => this.positions[p] > myPos);
-                        if (ahead.length > 0) {
-                            const targetPos = Math.min(...ahead.map(p => this.positions[p]));
-                            this.teleport(actor.name, targetPos);
-                            this.aimisUsed = true;
-                            logs.push(`✨【爱弥斯】跃迁`);
+                    if (actor.name === "今汐团子" && this.hasAbove(actor.name) && this.random() < 0.4) {
+                        if (this.moveToStackTop(actor.name)) {
+                            logs.push(`✨【今汐】移动到堆叠最上方`);
                         }
+                    }
+                    let steps = this.calculateFinalSteps(actor, logs);
+                    const moveResult = this.movePlayer(actor.name, steps, logs);
+
+                    if (actor.name === "尤诺团子" && moveResult.finished) {
+                        this.triggerYunoFinish(logs);
                     }
                 }
                 this.stepIdx++;
@@ -223,8 +294,8 @@
             }
 
             movePlayer(name, steps, logs) {
-                if (steps <= 0) return;
                 let curr = this.positions[name];
+                if (steps <= 0) return { from: curr, target: curr, moving: [], finished: false };
                 let stack = this.grid[curr];
                 let idx = stack.indexOf(name);
                 let moving = (curr === 1) ? [name] : stack.slice(idx);
@@ -238,6 +309,7 @@
                 moving.forEach(p => this.positions[p] = target);
                 if (target === this.boardSize && !this.winner) this.winner = moving[moving.length-1];
                 this.checkBlackHole(target, logs);
+                return { from: curr, target, moving, finished: target === this.boardSize };
             }
 
             moveKing(dice, logs) {
@@ -264,6 +336,10 @@
                     if(logs) logs.push(`🛑阻碍：布大王被撞向起点方向`);
                 }
 
+                if (this.grid[curr].length > 0) {
+                    carried = [...this.grid[curr], ...carried];
+                    this.grid[curr] = [];
+                }
                 this.grid[curr] = ["布大王团子", ...carried];
                 this.kingPos = curr;
                 // 同步布大王的位置信息到 positions 字典
@@ -290,11 +366,26 @@
                 }
             }
 
-            teleport(name, target) {
-                const old = this.positions[name];
-                this.grid[old] = this.grid[old].filter(p => p !== name);
-                this.grid[target].push(name);
-                this.positions[name] = target;
+            triggerYunoFinish(logs) {
+                if (this.yunoUsed) return;
+                const yuno = "尤诺团子";
+                const rankingBefore = this.getRanking();
+                const yunoIdx = rankingBefore.indexOf(yuno);
+                const targets = [rankingBefore[yunoIdx - 1], rankingBefore[yunoIdx + 1]].filter(Boolean);
+                this.yunoUsed = true;
+                if (targets.length === 0) return;
+
+                targets.forEach(name => {
+                    const old = this.positions[name];
+                    this.grid[old] = this.grid[old].filter(p => p !== name);
+                });
+
+                const targetPos = this.positions[yuno];
+                const targetStack = this.grid[targetPos];
+                const insertIdx = Math.max(0, targetStack.indexOf(yuno));
+                targetStack.splice(insertIdx, 0, ...targets.slice().reverse());
+                targets.forEach(name => this.positions[name] = targetPos);
+                if (logs) logs.push(`✨【尤诺】终点牵引：${targets.map(p => p.replace("团子", "")).join("、")}传送至第${targetPos}格`);
             }
 
             getRanking() {
@@ -314,6 +405,25 @@
         const turnDisplay = document.getElementById("turn-display");
         const simBtn = document.getElementById("sim-btn");
         let historyStack = [];
+
+        function captureState() {
+            return {
+                engine: JSON.stringify(engine),
+                eventLogHTML: eventLog.innerHTML,
+                turnDisplayHTML: turnDisplay.innerHTML,
+                mainBtnText: mainBtn.innerText,
+                mainBtnDisabled: mainBtn.disabled
+            };
+        }
+
+        function restoreState(state) {
+            Object.assign(engine, JSON.parse(state.engine));
+            eventLog.innerHTML = state.eventLogHTML;
+            turnDisplay.innerHTML = state.turnDisplayHTML;
+            mainBtn.innerText = state.mainBtnText;
+            mainBtn.disabled = state.mainBtnDisabled;
+            renderBoard();
+        }
 
         function renderBoard() {
             const board = document.getElementById("game-board");
@@ -349,10 +459,13 @@
 
         mainBtn.addEventListener("click", () => {
             if (engine.winner) return;
-            historyStack.push(JSON.stringify(engine));
+            historyStack.push(captureState());
             if (engine.stepIdx === -1 || engine.stepIdx >= engine.currentRoundQueue.length) {
                 engine.prepareRound();
-                eventLog.insertAdjacentHTML('afterbegin', `<hr>第 ${engine.roundIdx} 回合<br>`);
+                const roundStartText = engine.roundStartLogs.length > 0
+                    ? engine.roundStartLogs.map(log => `<span style="color:#4a5568">${log}</span>`).join("<br>") + "<br>"
+                    : "";
+                eventLog.insertAdjacentHTML('afterbegin', `<hr>第 ${engine.roundIdx} 回合<br>${roundStartText}`);
                 updateTurnDisplay();
                 mainBtn.innerText = "执行步进";
             } else {
@@ -418,9 +531,7 @@
 
         document.getElementById("undo-btn").addEventListener("click", () => {
             if (historyStack.length > 0) {
-                Object.assign(engine, JSON.parse(historyStack.pop()));
-                renderBoard(); updateTurnDisplay();
-                mainBtn.disabled = false;
+                restoreState(historyStack.pop());
             }
         });
         document.getElementById("reset-btn").addEventListener("click", () => location.reload());
